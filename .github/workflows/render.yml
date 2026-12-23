@@ -1,0 +1,37 @@
+name: Render Kindle weather calendar
+on:
+  schedule:
+    - cron: "0 23 * * *"   # 07:00 Taipei (UTC+8)
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Install CJK font
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - name: Render this month and next month, both Kindles
+        run: |
+          THIS=$(date +%Y-%m)
+          NEXT=$(date -d "+1 month" +%Y-%m)
+          python3 render.py "$THIS" "kindle-11-calendar-$THIS.png" 1236x1648
+          python3 render.py "$NEXT" "kindle-11-calendar-$NEXT.png" 1236x1648
+          python3 render.py "$THIS" "kindle-7-calendar-$THIS.png" 1072x1448
+          python3 render.py "$NEXT" "kindle-7-calendar-$NEXT.png" 1072x1448
+          cp "kindle-11-calendar-$THIS.png" kindle-calendar.png
+          cp "kindle-7-calendar-$THIS.png" kindle-7-calendar.png
+          mkdir -p archive
+          cp kindle-11-calendar-*.png kindle-7-calendar-*.png archive/ 2>/dev/null || true
+      - name: Publish
+        run: |
+          git config user.name "kindle-calendar-bot"
+          git config user.email "bot@example.com"
+          git add kindle-11-calendar-*.png kindle-7-calendar-*.png kindle-calendar.png kindle-7-calendar.png archive/
+          git commit -m "calendar $(date +%Y-%m-%d)" || exit 0
+          git push

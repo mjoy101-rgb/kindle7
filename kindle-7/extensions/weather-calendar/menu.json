@@ -1,0 +1,5 @@
+{
+  "items": [
+    { "name": "更新天氣月曆", "action": "bin/update.sh" }
+  ]
+}
