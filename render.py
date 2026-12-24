@@ -193,6 +193,32 @@ def lunar_label(y, m, d):
         return "除夕"
     return plain_lunar(y, m, d)
 
+# ---- Daily 宜/忌 (today only, top area) ----
+# lunar-python (6tail) computes 宜/忌 from the traditional almanac rules; its
+# output is Simplified, converted to Traditional with OpenCC. Two OpenCC
+# variants are normalised to the Taiwan forms: 牀->床, 竈->灶.
+try:
+    from lunar_python import Solar as _Solar
+except Exception:
+    _Solar = None
+try:
+    from opencc import OpenCC as _OpenCC
+    _cc = _OpenCC("s2t")
+    def _t(s):
+        return _cc.convert(s).replace("牀", "床").replace("竈", "灶")
+except Exception:
+    _t = lambda s: s
+
+def yiji(y, m, d):
+    """Today's 宜/忌 as two lists of Traditional-Chinese items (may be empty)."""
+    if _Solar is None:
+        return [], []
+    try:
+        _l = _Solar.fromYmd(y, m, d).getLunar()
+        return [_t(x) for x in _l.getDayYi()], [_t(x) for x in _l.getDayJi()]
+    except Exception:
+        return [], []
+
 def fetch_weather():
     """Open-Meteo first (free, no key); wttr.in as fallback if rate-limited."""
     url = ("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
@@ -256,6 +282,7 @@ def main():
     except Exception as e:
         print("weather fetch failed:", e)
         w_main = "天氣資料暫時無法取得"; w_temp = ""; w_rain = ""
+    yi_list, ji_list = yiji(today.year, today.month, today.day)
     marks = {1: "元旦"} if (year, month) == (2027, 1) else {}
     if (year, month) == (2027, 1):
         marks.update({14: "賴以晨生日", 15: "香港", 16: "回台北"})
@@ -270,27 +297,50 @@ def main():
     # ---- Top: big today date + weekday (spread out to fill the height) ----
     wd = WEEKDAY_CN[today.weekday()]
     date_text = f"{today.month}月{today.day}日"
-    f_date = font(132 * s, True)
+    f_date = font(124 * s, True)
     d.text((mx, 40 * s), date_text, font=f_date, fill=0)
     dw = d.textlength(date_text, font=f_date)
-    d.text((mx + dw + 24 * s, 66 * s), f"星期{wd}", font=font(70 * s, True), fill=0)
+    d.text((mx + dw + 24 * s, 62 * s), f"星期{wd}", font=font(64 * s, True), fill=0)
     # ---- Top: Taipei weather + temperature (two lines, bigger type) ----
-    d.text((mx, 210 * s), w_main, font=font(88 * s, True), fill=0)
+    d.text((mx, 200 * s), w_main, font=font(82 * s, True), fill=0)
     if w_temp:
-        d.text((mx, 320 * s), w_temp, font=font(52 * s, True), fill=0)
+        d.text((mx, 300 * s), w_temp, font=font(48 * s, True), fill=0)
     if w_rain:
-        d.text((mx, 382 * s), w_rain, font=font(52 * s, True), fill=0)
-    d.line([40 * s, 466 * s, W - 40 * s, 466 * s], fill=0, width=4)
+        d.text((mx, 352 * s), w_rain, font=font(48 * s, True), fill=0)
+    # ---- Top: today's 宜/忌 (two lines; fit to width, truncated with …) ----
+    def yiji_line(prefix, items, yy):
+        if not items:
+            return
+        f_yj = font(28 * s)
+        f_yjb = font(28 * s, True)
+        pre = prefix + "："
+        pre_w = d.textlength(pre, font=f_yjb)
+        max_w = W - 2 * mx - pre_w - 12 * s
+        shown = []
+        for it in items:
+            cand = "、".join(shown + [it])
+            if d.textlength(cand, font=f_yj) <= max_w:
+                shown.append(it)
+            else:
+                break
+        text = "、".join(shown)
+        if len(shown) < len(items):
+            text += "…"
+        d.text((mx, yy), pre, font=f_yjb, fill=0)
+        d.text((mx + pre_w, yy), text, font=f_yj, fill=0)
+    yiji_line("宜", yi_list, 414 * s)
+    yiji_line("忌", ji_list, 448 * s)
+    d.line([40 * s, 496 * s, W - 40 * s, 496 * s], fill=0, width=4)
     # ---- Month title + weekday header ----
     title = f"{calendar.month_name[month]} {year}"
-    d.text((mx, 484 * s), title, font=font(66 * s, True), fill=0)
-    x0, y0 = 40 * s, 648 * s
+    d.text((mx, 514 * s), title, font=font(66 * s, True), fill=0)
+    x0, y0 = 40 * s, 670 * s
     cw = (W - 80 * s) // 7
     for di, lab in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]):
         hf = font(40 * s, True)
         tw = d.textlength(lab, font=hf)
-        d.text((x0 + di * cw + (cw - tw) / 2, 566 * s), lab, font=hf, fill=0)
-    d.line([40 * s, 628 * s, W - 40 * s, 628 * s], fill=0, width=3)
+        d.text((x0 + di * cw + (cw - tw) / 2, 596 * s), lab, font=hf, fill=0)
+    d.line([40 * s, 652 * s, W - 40 * s, 652 * s], fill=0, width=3)
     # ---- Smaller grid ----
     ch = min(140 * s, max(108 * s, (H - 110 * s - y0) // len(weeks)))
     def mark_font(text):
