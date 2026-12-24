@@ -2,6 +2,7 @@ name: Render Kindle weather calendar
 on:
   schedule:
     - cron: "0 23 * * *"   # 07:00 Taipei (UTC+8)
+    - cron: "0 16 * * *"   # 00:00 Taipei (UTC+8) — midnight refresh so the new date is ready from the start of the day
   workflow_dispatch:
 permissions:
   contents: write
