@@ -18,6 +18,181 @@ WMO = {0:"晴",1:"多雲",2:"多雲",3:"陰",45:"霧",48:"霧",51:"毛毛雨",53
 
 WEEKDAY_CN = ["一","二","三","四","五","六","日"]
 
+# ---- Lunar calendar (農民曆): lunar date + solar terms + lunar festivals ----
+# lunardate.py is vendored next to this file (GPLv2, lunardate project) so the
+# GitHub Actions render needs no extra pip install. If the import fails, the
+# calendar still renders, just without lunar labels.
+try:
+    from lunardate import LunarDate
+except Exception:
+    LunarDate = None
+
+# 24 solar terms, 2026-2030, computed astronomically (sxtwl). Lookup by (y, m, d).
+JIEQI_RAW = """2026-01-05 小寒
+2026-01-20 大寒
+2026-02-04 立春
+2026-02-18 雨水
+2026-03-05 驚蟄
+2026-03-20 春分
+2026-04-05 清明
+2026-04-20 穀雨
+2026-05-05 立夏
+2026-05-21 小滿
+2026-06-05 芒種
+2026-06-21 夏至
+2026-07-07 小暑
+2026-07-23 大暑
+2026-08-07 立秋
+2026-08-23 處暑
+2026-09-07 白露
+2026-09-23 秋分
+2026-10-08 寒露
+2026-10-23 霜降
+2026-11-07 立冬
+2026-11-22 小雪
+2026-12-07 大雪
+2026-12-22 冬至
+2027-01-05 小寒
+2027-01-20 大寒
+2027-02-04 立春
+2027-02-19 雨水
+2027-03-06 驚蟄
+2027-03-21 春分
+2027-04-05 清明
+2027-04-20 穀雨
+2027-05-06 立夏
+2027-05-21 小滿
+2027-06-06 芒種
+2027-06-21 夏至
+2027-07-07 小暑
+2027-07-23 大暑
+2027-08-08 立秋
+2027-08-23 處暑
+2027-09-08 白露
+2027-09-23 秋分
+2027-10-08 寒露
+2027-10-23 霜降
+2027-11-07 立冬
+2027-11-22 小雪
+2027-12-07 大雪
+2027-12-22 冬至
+2028-01-06 小寒
+2028-01-20 大寒
+2028-02-04 立春
+2028-02-19 雨水
+2028-03-05 驚蟄
+2028-03-20 春分
+2028-04-04 清明
+2028-04-19 穀雨
+2028-05-05 立夏
+2028-05-20 小滿
+2028-06-05 芒種
+2028-06-21 夏至
+2028-07-06 小暑
+2028-07-22 大暑
+2028-08-07 立秋
+2028-08-22 處暑
+2028-09-07 白露
+2028-09-22 秋分
+2028-10-08 寒露
+2028-10-23 霜降
+2028-11-07 立冬
+2028-11-22 小雪
+2028-12-06 大雪
+2028-12-21 冬至
+2029-01-05 小寒
+2029-01-20 大寒
+2029-02-03 立春
+2029-02-18 雨水
+2029-03-05 驚蟄
+2029-03-20 春分
+2029-04-04 清明
+2029-04-20 穀雨
+2029-05-05 立夏
+2029-05-21 小滿
+2029-06-05 芒種
+2029-06-21 夏至
+2029-07-07 小暑
+2029-07-22 大暑
+2029-08-07 立秋
+2029-08-23 處暑
+2029-09-07 白露
+2029-09-23 秋分
+2029-10-08 寒露
+2029-10-23 霜降
+2029-11-07 立冬
+2029-11-22 小雪
+2029-12-07 大雪
+2029-12-21 冬至
+2030-01-05 小寒
+2030-01-20 大寒
+2030-02-04 立春
+2030-02-18 雨水
+2030-03-05 驚蟄
+2030-03-20 春分
+2030-04-05 清明
+2030-04-20 穀雨
+2030-05-05 立夏
+2030-05-21 小滿
+2030-06-05 芒種
+2030-06-21 夏至
+2030-07-07 小暑
+2030-07-23 大暑
+2030-08-07 立秋
+2030-08-23 處暑
+2030-09-07 白露
+2030-09-23 秋分
+2030-10-08 寒露
+2030-10-23 霜降
+2030-11-07 立冬
+2030-11-22 小雪
+2030-12-07 大雪
+2030-12-22 冬至"""
+JIEQI = {}
+for _line in JIEQI_RAW.splitlines():
+    _ds, _nm = _line.split()
+    _y, _m, _d = map(int, _ds.split("-"))
+    JIEQI[(_y, _m, _d)] = _nm
+
+LUNAR_MONTHS = ["正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"]
+LUNAR_DAYS = ["初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
+              "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+              "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"]
+LUNAR_FESTIVALS = {(1, 1): "春節", (1, 15): "元宵", (5, 5): "端午", (7, 7): "七夕",
+                   (8, 15): "中秋", (9, 9): "重陽"}
+
+def _lunar(y, m, d):
+    if LunarDate is None:
+        return None
+    try:
+        return LunarDate.from_solar_date(y, m, d)
+    except Exception:
+        return None
+
+def plain_lunar(y, m, d):
+    """Plain lunar date text: month name on day 1, otherwise the day (初一..三十)."""
+    ld = _lunar(y, m, d)
+    if ld is None:
+        return ""
+    if ld.day == 1:
+        return ("閏" if ld.isLeapMonth else "") + LUNAR_MONTHS[ld.month - 1]
+    return LUNAR_DAYS[ld.day - 1]
+
+def lunar_label(y, m, d):
+    """農民曆 label for a Gregorian date: festival / solar term / lunar date."""
+    ld = _lunar(y, m, d)
+    if ld is None:
+        return ""
+    if (ld.month, ld.day) in LUNAR_FESTIVALS:
+        return LUNAR_FESTIVALS[(ld.month, ld.day)]
+    if (y, m, d) in JIEQI:
+        return JIEQI[(y, m, d)]
+    nd = date(y, m, d) + timedelta(days=1)
+    nld = _lunar(nd.year, nd.month, nd.day)
+    if nld is not None and (nld.month, nld.day) == (1, 1):
+        return "除夕"
+    return plain_lunar(y, m, d)
+
 def fetch_weather():
     """Open-Meteo first (free, no key); wttr.in as fallback if rate-limited."""
     url = ("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
@@ -123,22 +298,42 @@ def main():
         # shrink only those, keep short labels at 26.
         avail = cw - 8 - 16 * s - 6
         return font(min(26 * s, max(17 * s, avail // max(1, len(text)))))
+    # Lunar label sits under the day number; the event mark sits below it.
+    # Positions depend on cell height (6-week months get shorter cells).
+    tall = ch >= 128 * s
+    lunar_fs = (24 if tall else 22) * s
+    lunar_y = (64 if tall else 56) * s
+    mark_y = (96 if tall else 80) * s
+    mark_cap = (26 if tall else 22) * s
+    def mark_font2(text):
+        avail = cw - 8 - 16 * s - 6
+        return font(min(mark_cap, max(17 * s, avail // max(1, len(text)))))
     for wi, week in enumerate(weeks):
         for di, day in enumerate(week):
             x = x0 + di * cw; y = y0 + wi * ch
             if day == today.day and month == today.month and year == today.year:
                 d.rectangle([x, y, x + cw - 8, y + ch - 8], fill=0)
                 d.text((x + 16 * s, y + 10 * s), str(day), font=font(54 * s, True), fill=255)
+                lab = lunar_label(year, month, day)
+                if day in marks and marks[day] == lab:
+                    lab = plain_lunar(year, month, day)
+                if lab:
+                    d.text((x + 16 * s, y + lunar_y), lab, font=font(lunar_fs), fill=255)
                 if day in marks:
-                    d.text((x + 16 * s, y + 76 * s), marks[day], font=mark_font(marks[day]), fill=255)
+                    d.text((x + 16 * s, y + mark_y), marks[day], font=mark_font2(marks[day]), fill=255)
             else:
                 d.rectangle([x, y, x + cw - 8, y + ch - 8], outline=0, width=2)
                 if day:
                     d.text((x + 16 * s, y + 10 * s), str(day), font=font(54 * s, True), fill=0)
+                    lab = lunar_label(year, month, day)
+                    if day in marks and marks[day] == lab:
+                        lab = plain_lunar(year, month, day)
+                    if lab:
+                        d.text((x + 16 * s, y + lunar_y), lab, font=font(lunar_fs), fill=0)
                     if day in marks:
-                        d.text((x + 16 * s, y + 76 * s), marks[day], font=mark_font(marks[day]), fill=0)
+                        d.text((x + 16 * s, y + mark_y), marks[day], font=mark_font2(marks[day]), fill=0)
     dev = "Kindle 11" if (W, H) == (1236, 1648) else f"Kindle 7" if (W, H) == (1072, 1448) else "Kindle"
-    d.text((mx, H - 80 * s), f"{dev}  {W} x {H}  |  Monday start  |  Taipei weather",
+    d.text((mx, H - 80 * s), f"{dev}  {W} x {H}  |  Monday start  |  Taipei weather  |  農曆",
            font=font(30 * s), fill=0)
     if size:
         tw, th = map(int, size.lower().split("x"))
