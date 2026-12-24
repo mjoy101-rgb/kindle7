@@ -76,11 +76,11 @@ def main():
                         "Light rain": "小雨", "Moderate rain": "雨"}.get(
                             days[1]["hourly"][4]["weatherDesc"][0]["value"], "")
         w_main = f"台北 {cond} {temp:.0f}°C"
-        w_detail = (f"最高 {hi:.0f}°C · 最低 {lo:.0f}°C · 降雨 {rain}%  "
-                    f"明天 {tmr_cond} {tmr_lo:.0f}~{tmr_hi:.0f}°C")
+        w_temp = f"最高 {hi:.0f}°C · 最低 {lo:.0f}°C"
+        w_rain = f"降雨 {rain}% · 明天 {tmr_cond} {tmr_lo:.0f}~{tmr_hi:.0f}°C"
     except Exception as e:
         print("weather fetch failed:", e)
-        w_main = "天氣資料暫時無法取得"; w_detail = ""
+        w_main = "天氣資料暫時無法取得"; w_temp = ""; w_rain = ""
     marks = {1: "元旦"} if (year, month) == (2027, 1) else {}
     if (year, month) == (2027, 1):
         marks.update({14: "賴以晨生日", 15: "香港", 16: "回台北"})
@@ -92,31 +92,30 @@ def main():
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, W-1, H-1], outline=0, width=6)
     mx = 60 * s
-    # ---- Top: big today date + weekday ----
+    # ---- Top: big today date + weekday (spread out to fill the height) ----
     wd = WEEKDAY_CN[today.weekday()]
     date_text = f"{today.month}月{today.day}日"
-    f_date = font(108 * s, True)
-    d.text((mx, 28 * s), date_text, font=f_date, fill=0)
+    f_date = font(132 * s, True)
+    d.text((mx, 40 * s), date_text, font=f_date, fill=0)
     dw = d.textlength(date_text, font=f_date)
-    d.text((mx + dw + 24 * s, 52 * s), f"星期{wd}", font=font(58 * s, True), fill=0)
-    # ---- Top: Taipei weather ----
-    d.text((mx, 158 * s), w_main, font=font(68 * s, True), fill=0)
-    if w_detail:
-        f_det = font(42 * s, True)
-        while d.textlength(w_detail, font=f_det) > W - 120 * s and f_det.size > 30:
-            f_det = font(f_det.size - 2, True)
-        d.text((mx, 248 * s), w_detail, font=f_det, fill=0)
-    d.line([40 * s, 322 * s, W - 40 * s, 322 * s], fill=0, width=4)
+    d.text((mx + dw + 24 * s, 66 * s), f"星期{wd}", font=font(70 * s, True), fill=0)
+    # ---- Top: Taipei weather + temperature (two lines, bigger type) ----
+    d.text((mx, 210 * s), w_main, font=font(88 * s, True), fill=0)
+    if w_temp:
+        d.text((mx, 320 * s), w_temp, font=font(52 * s, True), fill=0)
+    if w_rain:
+        d.text((mx, 382 * s), w_rain, font=font(52 * s, True), fill=0)
+    d.line([40 * s, 466 * s, W - 40 * s, 466 * s], fill=0, width=4)
     # ---- Month title + weekday header ----
     title = f"{calendar.month_name[month]} {year}"
-    d.text((mx, 342 * s), title, font=font(62 * s, True), fill=0)
-    x0, y0 = 40 * s, 492 * s
+    d.text((mx, 484 * s), title, font=font(66 * s, True), fill=0)
+    x0, y0 = 40 * s, 648 * s
     cw = (W - 80 * s) // 7
     for di, lab in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]):
-        hf = font(38 * s, True)
+        hf = font(40 * s, True)
         tw = d.textlength(lab, font=hf)
-        d.text((x0 + di * cw + (cw - tw) / 2, 428 * s), lab, font=hf, fill=0)
-    d.line([40 * s, 472 * s, W - 40 * s, 472 * s], fill=0, width=3)
+        d.text((x0 + di * cw + (cw - tw) / 2, 566 * s), lab, font=hf, fill=0)
+    d.line([40 * s, 628 * s, W - 40 * s, 628 * s], fill=0, width=3)
     # ---- Smaller grid ----
     ch = min(140 * s, max(108 * s, (H - 110 * s - y0) // len(weeks)))
     def mark_font(text):
@@ -145,7 +144,7 @@ def main():
         tw, th = map(int, size.lower().split("x"))
         img = img.resize((tw, th), Image.LANCZOS)
     img.save(out)
-    print("wrote", out, img.size, f"today={today} {w_main} | {w_detail}")
+    print("wrote", out, img.size, f"today={today} {w_main} | {w_temp} | {w_rain}")
 
 if __name__ == "__main__":
     main()
