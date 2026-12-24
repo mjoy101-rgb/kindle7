@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Render a 1236x1648 static monthly calendar + Taipei weather PNG for Kindle 11.
+"""Render a monthly calendar + Taipei weather PNG for Kindle 11 / Kindle 7.
 Runs on a computer / GitHub Actions. Fetches weather from Open-Meteo (free, no key).
-Layout: title on top, calendar grid in the middle, weather block BELOW the grid
-(in the blank space above the footer line), black on white, large type for e-ink.
+Layout: BIG today date + weekday + Taipei weather on TOP, smaller calendar grid
+below, black on white, large type for e-ink.
 Usage: python3 render.py [YYYY-MM] [output.png] [WxH]
 """
 import calendar, json, sys, urllib.request
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1236, 1648
@@ -38,17 +38,21 @@ def fetch_weather():
 def font(sz, bold=False):
     p = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc" if bold
          else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
-    return ImageFont.truetype(p, sz)
+    return ImageFont.truetype(p, max(10, int(round(sz))))
 
 def main():
     global W, H
-    today = date.today()
+    # "Today" in Taipei time. The GitHub runner is UTC; at 07:00 Taipei it is
+    # still the previous day in UTC, so date.today() would highlight yesterday.
+    # Taipei has no DST, UTC+8 is always right.
+    today = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
     ym = sys.argv[1] if len(sys.argv) > 1 else today.strftime("%Y-%m")
     out = sys.argv[2] if len(sys.argv) > 2 else "kindle-calendar.png"
     year, month = map(int, ym.split("-"))
     size = sys.argv[3] if len(sys.argv) > 3 else None
     if size:
         W, H = map(int, size.lower().split("x"))
+    s = W / 1072.0  # scale factor: Kindle 7 (1072x1448) is the base size
     try:
         w = fetch_weather()
         if w["source"] == "open-meteo":
@@ -71,13 +75,12 @@ def main():
                         "Cloudy": "陰", "Overcast": "陰", "Patchy rain nearby": "局部陣雨",
                         "Light rain": "小雨", "Moderate rain": "雨"}.get(
                             days[1]["hourly"][4]["weatherDesc"][0]["value"], "")
-        wd = WEEKDAY_CN[today.weekday()]
-        weather_line = (f"今天 {today.month}/{today.day} 星期{wd} · {cond} {temp:.0f}°C  "
-                        f"{lo:.0f}~{hi:.0f}°C  降雨 {rain}%")
-        weather_line2 = f"明天 {tmr_lo:.0f}~{tmr_hi:.0f}°C  {tmr_cond}"
+        w_main = f"台北 {cond} {temp:.0f}°C"
+        w_detail = (f"最高 {hi:.0f}°C · 最低 {lo:.0f}°C · 降雨 {rain}%  "
+                    f"明天 {tmr_cond} {tmr_lo:.0f}~{tmr_hi:.0f}°C")
     except Exception as e:
         print("weather fetch failed:", e)
-        weather_line = "天氣資料暫時無法取得"; weather_line2 = ""
+        w_main = "天氣資料暫時無法取得"; w_detail = ""
     marks = {1: "元旦"} if (year, month) == (2027, 1) else {}
     if (year, month) == (2027, 1):
         marks.update({14: "賴以晨生日", 15: "香港", 16: "回台北"})
@@ -85,77 +88,64 @@ def main():
         marks.update({22: "冬至", 25: "行憲紀念日"})
     cal = calendar.Calendar(firstweekday=0)
     weeks = cal.monthdayscalendar(year, month)
-    # Grid geometry: header at top, grid below it. Cell height adapts so the
-    # grid always leaves >= ~200px between its bottom edge and the footer for
-    # the weather block (6-week months on the smaller Kindle 7 need shorter cells).
-    x0, y0 = 40, 285; cw = (W-80)//7
-    ch = min(168, max(120, (H - 92 - 200 - y0) // len(weeks)))
-    grid_end = y0 + len(weeks)*ch
-    footer_y = H - 80
     img = Image.new("L", (W, H), 255)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, W-1, H-1], outline=0, width=6)
+    mx = 60 * s
+    # ---- Top: big today date + weekday ----
+    wd = WEEKDAY_CN[today.weekday()]
+    date_text = f"{today.month}月{today.day}日"
+    f_date = font(108 * s, True)
+    d.text((mx, 28 * s), date_text, font=f_date, fill=0)
+    dw = d.textlength(date_text, font=f_date)
+    d.text((mx + dw + 24 * s, 52 * s), f"星期{wd}", font=font(58 * s, True), fill=0)
+    # ---- Top: Taipei weather ----
+    d.text((mx, 158 * s), w_main, font=font(68 * s, True), fill=0)
+    if w_detail:
+        f_det = font(42 * s, True)
+        while d.textlength(w_detail, font=f_det) > W - 120 * s and f_det.size > 30:
+            f_det = font(f_det.size - 2, True)
+        d.text((mx, 248 * s), w_detail, font=f_det, fill=0)
+    d.line([40 * s, 322 * s, W - 40 * s, 322 * s], fill=0, width=4)
+    # ---- Month title + weekday header ----
     title = f"{calendar.month_name[month]} {year}"
-    d.text((60, 40), title, font=font(96, True), fill=0)
-    d.line([40, 185, W-40, 185], fill=0, width=4)
+    d.text((mx, 342 * s), title, font=font(62 * s, True), fill=0)
+    x0, y0 = 40 * s, 492 * s
+    cw = (W - 80 * s) // 7
     for di, lab in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]):
-        hf = font(46, True)
+        hf = font(38 * s, True)
         tw = d.textlength(lab, font=hf)
-        d.text((x0 + di*cw + (cw - tw)/2, 205), lab, font=hf, fill=0)
-    d.line([40, 265, W-40, 265], fill=0, width=4)
+        d.text((x0 + di * cw + (cw - tw) / 2, 428 * s), lab, font=hf, fill=0)
+    d.line([40 * s, 472 * s, W - 40 * s, 472 * s], fill=0, width=3)
+    # ---- Smaller grid ----
+    ch = min(140 * s, max(108 * s, (H - 110 * s - y0) // len(weeks)))
     def mark_font(text):
         # Long labels (e.g. 5-char 賴以晨生日 / 行憲紀念日) must fit inside the cell;
-        # shrink only those, keep short labels at 30.
-        avail = cw - 8 - 18 - 6
-        return font(min(30, max(18, avail // max(1, len(text)))))
+        # shrink only those, keep short labels at 26.
+        avail = cw - 8 - 16 * s - 6
+        return font(min(26 * s, max(17 * s, avail // max(1, len(text)))))
     for wi, week in enumerate(weeks):
         for di, day in enumerate(week):
-            x = x0 + di*cw; y = y0 + wi*ch
+            x = x0 + di * cw; y = y0 + wi * ch
             if day == today.day and month == today.month and year == today.year:
-                d.rectangle([x, y, x+cw-8, y+ch-8], fill=0)
-                d.text((x+18, y+12), str(day), font=font(60, True), fill=255)
+                d.rectangle([x, y, x + cw - 8, y + ch - 8], fill=0)
+                d.text((x + 16 * s, y + 10 * s), str(day), font=font(54 * s, True), fill=255)
                 if day in marks:
-                    d.text((x+18, y+82), marks[day], font=mark_font(marks[day]), fill=255)
+                    d.text((x + 16 * s, y + 76 * s), marks[day], font=mark_font(marks[day]), fill=255)
             else:
-                d.rectangle([x, y, x+cw-8, y+ch-8], outline=0, width=2)
+                d.rectangle([x, y, x + cw - 8, y + ch - 8], outline=0, width=2)
                 if day:
-                    d.text((x+18, y+12), str(day), font=font(60, True), fill=0)
+                    d.text((x + 16 * s, y + 10 * s), str(day), font=font(54 * s, True), fill=0)
                     if day in marks:
-                        d.text((x+18, y+82), marks[day], font=mark_font(marks[day]), fill=0)
-    # Weather block: in the blank space BELOW the grid, ABOVE the footer line.
-    # Tier by how much room the month leaves; text auto-shrinks to fit the width.
-    avail = footer_y - 12 - grid_end
-    def fit_font(text, size, bold=True):
-        f = font(size, bold)
-        while size > 34 and d.textlength(text, font=f) > W - 120:
-            size -= 2
-            f = font(size, bold)
-        return f
-    if avail >= 320:        # roomy: divider + large lines (5-week months, Kindle 11)
-        top = grid_end + (avail - 200) // 2
-        d.line([60, top, W-60, top], fill=0, width=3)
-        d.text((60, top+20), weather_line, font=fit_font(weather_line, 56, True), fill=0)
-        if weather_line2:
-            d.text((60, top+104), weather_line2, font=fit_font(weather_line2, 48), fill=0)
-    elif avail >= 180:      # medium: divider + slightly smaller lines
-        top = grid_end + (avail - 175) // 2
-        d.line([60, top, W-60, top], fill=0, width=3)
-        d.text((60, top+18), weather_line, font=fit_font(weather_line, 50, True), fill=0)
-        if weather_line2:
-            d.text((60, top+92), weather_line2, font=fit_font(weather_line2, 44), fill=0)
-    else:                   # compact: no divider, tight lines
-        off = max(8, (avail - 125) // 2)
-        d.text((60, grid_end+off), weather_line, font=fit_font(weather_line, 46, True), fill=0)
-        if weather_line2:
-            d.text((60, grid_end+off+64), weather_line2, font=fit_font(weather_line2, 40), fill=0)
+                        d.text((x + 16 * s, y + 76 * s), marks[day], font=mark_font(marks[day]), fill=0)
     dev = "Kindle 11" if (W, H) == (1236, 1648) else f"Kindle 7" if (W, H) == (1072, 1448) else "Kindle"
-    d.text((60, footer_y), f"{dev}  {W} x {H}  |  Monday start  |  Taipei weather",
-           font=font(32), fill=0)
+    d.text((mx, H - 80 * s), f"{dev}  {W} x {H}  |  Monday start  |  Taipei weather",
+           font=font(30 * s), fill=0)
     if size:
         tw, th = map(int, size.lower().split("x"))
         img = img.resize((tw, th), Image.LANCZOS)
     img.save(out)
-    print("wrote", out, img.size, weather_line, "|", weather_line2)
+    print("wrote", out, img.size, f"today={today} {w_main} | {w_detail}")
 
 if __name__ == "__main__":
     main()
