@@ -3,8 +3,8 @@
 Runs on a computer / GitHub Actions. Fetches weather from Open-Meteo (free, no key).
 Kindle 11 (2026-12-25, Lin's choice): three-row layout — big today date on top,
 this month's grid in the middle, next two months small at the bottom. No weather.
-Kindle 7: BIG today date + weekday + Taipei weather on TOP, smaller calendar grid
-below, black on white, large type for e-ink.
+Kindle 7 (2026-12-25, Lin's choice): BIG today date on top, month grid below.
+No weather, no 宜/忌. Black on white, large type for e-ink.
 Usage: python3 render.py [YYYY-MM] [output.png] [WxH]
 """
 import calendar, json, sys, urllib.request
@@ -342,34 +342,9 @@ def main():
         # Kindle 7 keeps the old weather layout below. No weather fetch here.
         render_3row(year, month, out, W, H, today)
         return
-    try:
-        w = fetch_weather()
-        if w["source"] == "open-meteo":
-            d = w["data"]; cur = d["current"]; daily = d["daily"]
-            temp = cur["temperature_2m"]; cond = WMO.get(cur["weather_code"], "")
-            hi, lo = daily["temperature_2m_max"][0], daily["temperature_2m_min"][0]
-            rain = daily["precipitation_probability_max"][0]
-            tmr_hi, tmr_lo = daily["temperature_2m_max"][1], daily["temperature_2m_min"][1]
-            tmr_cond = WMO.get(daily["weather_code"][1], "")
-        else:
-            d = w["data"]; c = d["current_condition"][0]; days = d["weather"]
-            temp = float(c["temp_C"]); cond = c["weatherDesc"][0]["value"]
-            cond = {"Sunny": "晴", "Clear": "晴", "Partly cloudy": "多雲",
-                    "Cloudy": "陰", "Overcast": "陰", "Patchy rain nearby": "局部陣雨",
-                    "Light rain": "小雨", "Moderate rain": "雨"}.get(cond, cond)
-            hi, lo = float(days[0]["maxtempC"]), float(days[0]["mintempC"])
-            rain = int(days[0]["hourly"][4]["chanceofrain"])
-            tmr_hi, tmr_lo = float(days[1]["maxtempC"]), float(days[1]["mintempC"])
-            tmr_cond = {"Sunny": "晴", "Clear": "晴", "Partly cloudy": "多雲",
-                        "Cloudy": "陰", "Overcast": "陰", "Patchy rain nearby": "局部陣雨",
-                        "Light rain": "小雨", "Moderate rain": "雨"}.get(
-                            days[1]["hourly"][4]["weatherDesc"][0]["value"], "")
-        w_main = f"台北 {cond} {temp:.0f}°C"
-        w_temp = f"最高 {hi:.0f}°C · 最低 {lo:.0f}°C"
-        w_rain = f"降雨 {rain}% · 明天 {tmr_cond} {tmr_lo:.0f}~{tmr_hi:.0f}°C"
-    except Exception as e:
-        print("weather fetch failed:", e)
-        w_main = "天氣資料暫時無法取得"; w_temp = ""; w_rain = ""
+    # Kindle 7 (2026-12-25, Lin's choice): date + calendar only — no weather
+    # and no 宜/忌, so no weather fetch here. (fetch_weather below is unused
+    # for now; kept in case weather comes back.)
     marks = {1: "元旦"} if (year, month) == (2027, 1) else {}
     if (year, month) == (2027, 1):
         marks.update({14: "賴以晨生日", 15: "香港", 16: "回台北"})
@@ -388,25 +363,19 @@ def main():
     d.text((mx, (10 if k11 else 40) * s), date_text, font=f_date, fill=0)
     dw = d.textlength(date_text, font=f_date)
     d.text((mx + dw + 24 * s, (40 if k11 else 62) * s), f"星期{wd}", font=font((72 if k11 else 64) * s, True), fill=0)
-    # ---- Top: Taipei weather + temperature (two lines, bigger type) ----
-    d.text((mx, (172 if k11 else 200) * s), w_main, font=font((92 if k11 else 82) * s, True), fill=0)
-    if w_temp:
-        d.text((mx, (277 if k11 else 300) * s), w_temp, font=font((54 if k11 else 48) * s, True), fill=0)
-    if w_rain:
-        d.text((mx, (332 if k11 else 352) * s), w_rain, font=font((54 if k11 else 48) * s, True), fill=0)
-    d.line([(26 if k11 else 40) * s, (398 if k11 else 414) * s, W - (26 if k11 else 40) * s, (398 if k11 else 414) * s], fill=0, width=4)
+    d.line([(26 if k11 else 40) * s, (398 if k11 else 210) * s, W - (26 if k11 else 40) * s, (398 if k11 else 210) * s], fill=0, width=4)
     # ---- Month title + weekday header ----
     title = f"{calendar.month_name[month]} {year}"
-    d.text((mx, (401 if k11 else 432) * s), title, font=font((74 if k11 else 66) * s, True), fill=0)
-    x0, y0 = (26 if k11 else 40) * s, (568 if k11 else 588) * s
+    d.text((mx, (401 if k11 else 230) * s), title, font=font((74 if k11 else 66) * s, True), fill=0)
+    x0, y0 = (26 if k11 else 40) * s, (568 if k11 else 395) * s
     cw = (W - (52 if k11 else 80) * s) // 7
     for di, lab in enumerate(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]):
         hf = font((44 if k11 else 40) * s, True)
         tw = d.textlength(lab, font=hf)
-        d.text((x0 + di * cw + (cw - tw) / 2, (491 if k11 else 514) * s), lab, font=hf, fill=0)
-    d.line([(26 if k11 else 40) * s, (552 if k11 else 570) * s, W - (26 if k11 else 40) * s, (552 if k11 else 570) * s], fill=0, width=3)
+        d.text((x0 + di * cw + (cw - tw) / 2, (491 if k11 else 320) * s), lab, font=hf, fill=0)
+    d.line([(26 if k11 else 40) * s, (552 if k11 else 380) * s, W - (26 if k11 else 40) * s, (552 if k11 else 380) * s], fill=0, width=3)
     # ---- Smaller grid ----
-    ch = min((165 if k11 else 140) * s, max(108 * s, (H - (77 if k11 else 110) * s - y0) // len(weeks)))
+    ch = min((165 if k11 else 175) * s, max(108 * s, (H - (77 if k11 else 110) * s - y0) // len(weeks)))
     def mark_font(text):
         # Long labels (e.g. 5-char 賴以晨生日 / 行憲紀念日) must fit inside the cell;
         # shrink only those, keep short labels at 26.
@@ -447,13 +416,13 @@ def main():
                     if day in marks:
                         d.text((x + 16 * s, y + mark_y), marks[day], font=mark_font2(marks[day]), fill=0)
     dev = "Kindle 11" if (W, H) == (1236, 1648) else f"Kindle 7" if (W, H) == (1072, 1448) else "Kindle"
-    d.text((mx, H - (56 if k11 else 80) * s), f"{dev}  {W} x {H}  |  Sunday start  |  Taipei weather  |  農曆",
+    d.text((mx, H - (56 if k11 else 80) * s), f"{dev}  {W} x {H}  |  Sunday start  |  農曆",
            font=font((33 if k11 else 30) * s), fill=0)
     if size:
         tw, th = map(int, size.lower().split("x"))
         img = img.resize((tw, th), Image.LANCZOS)
     img.save(out)
-    print("wrote", out, img.size, f"today={today} {w_main} | {w_temp} | {w_rain}")
+    print("wrote", out, img.size, f"today={today} (no weather)")
 
 if __name__ == "__main__":
     main()
