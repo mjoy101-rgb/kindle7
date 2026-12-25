@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Render a monthly calendar + Taipei weather PNG for Kindle 11 / Kindle 7.
+"""Render a monthly calendar PNG for Kindle 11 / Kindle 7.
 Runs on a computer / GitHub Actions. Fetches weather from Open-Meteo (free, no key).
-Layout: BIG today date + weekday + Taipei weather on TOP, smaller calendar grid
+Kindle 11 (2026-12-25, Lin's choice): three-row layout — big today date on top,
+this month's grid in the middle, next two months small at the bottom. No weather.
+Kindle 7: BIG today date + weekday + Taipei weather on TOP, smaller calendar grid
 below, black on white, large type for e-ink.
 Usage: python3 render.py [YYYY-MM] [output.png] [WxH]
 """
@@ -217,6 +219,107 @@ def font(sz, bold=False):
          else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
     return ImageFont.truetype(p, max(10, int(round(sz))))
 
+MARKS = {(2026, 12): {22: "冬至", 25: "行憲紀念日"},
+         (2027, 1): {1: "元旦", 14: "賴以晨生日", 15: "香港", 16: "回台北"},
+         (2027, 2): {5: "除夕", 6: "春節"}}
+
+def render_3row(year, month, out, W, H, today):
+    """Kindle 11 three-row layout (from 2026-12-25, Lin's choice).
+    Row 1: today's date only. Row 2: this month's grid. Row 3: next two
+    months, small, side by side. No weather in this layout."""
+    s = W / 1236.0
+    cal = calendar.Calendar(firstweekday=6)  # Sunday start
+    nxt = [(year + (month + i - 1) // 12, (month + i - 1) % 12 + 1) for i in (1, 2)]
+    img = Image.new("L", (W, H), 255)
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, W - 1, H - 1], outline=0, width=6)
+    mx = 40 * s
+    # ---- Row 1: today's date only ----
+    date_text = f"{today.month}月{today.day}日"
+    f_date = font(150 * s, True)
+    d.text((mx, 50 * s), date_text, font=f_date, fill=0)
+    dw = d.textlength(date_text, font=f_date)
+    d.text((mx + dw + 30 * s, 95 * s), f"星期{WEEKDAY_CN[today.weekday()]}",
+           font=font(72 * s, True), fill=0)
+    d.line([mx, 270 * s, W - mx, 270 * s], fill=0, width=4)
+    # ---- Row 2: this month ----
+    d.text((mx, 290 * s), f"{calendar.month_name[month]} {year}",
+           font=font(66 * s, True), fill=0)
+    x0 = mx
+    cw = (W - 2 * mx) // 7
+    for di, lab in enumerate(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]):
+        hf = font(40 * s, True)
+        tw = d.textlength(lab, font=hf)
+        d.text((x0 + di * cw + (cw - tw) / 2, 375 * s), lab, font=hf, fill=0)
+    d.line([mx, 425 * s, W - mx, 425 * s], fill=0, width=3)
+    weeks = cal.monthdayscalendar(year, month)
+    y0 = 440 * s
+    ch = (1080 * s - y0) // len(weeks)
+    marks = MARKS.get((year, month), {})
+    # Noto CJK ink spans [y + 0.33*fs, y + 1.33*fs] (measured), so positions are
+    # computed from the cell bottom up to keep every line inside the cell rect.
+    day_fs = max(10, int(round(min(54 * s, ch * 0.40))))
+    lunar_fs = max(10, int(round(min(24 * s, ch * 0.18))))
+    mark_cap = max(10, int(round(min(26 * s, ch * 0.20))))
+    mark_y = ch - 10 - 1.33 * mark_cap
+    lunar_y = mark_y + 0.33 * mark_cap - 3 - 1.33 * lunar_fs
+    day_y = 6 * s
+    def mark_font(text):
+        avail = cw - 8 - 16 * s - 6
+        return font(min(mark_cap, max(15 * s, avail // max(1, len(text)))))
+    for wi, week in enumerate(weeks):
+        for di, day in enumerate(week):
+            x = x0 + di * cw
+            y = y0 + wi * ch
+            is_today = (day == today.day and month == today.month and year == today.year)
+            if is_today:
+                d.rectangle([x, y, x + cw - 8, y + ch - 8], fill=0)
+                d.text((x + 16 * s, y + day_y), str(day), font=font(day_fs, True), fill=255)
+                lab = lunar_label(year, month, day)
+                if day in marks and marks[day] == lab:
+                    lab = plain_lunar(year, month, day)
+                if lab:
+                    d.text((x + 16 * s, y + lunar_y), lab, font=font(lunar_fs), fill=255)
+                if day in marks:
+                    d.text((x + 16 * s, y + mark_y), marks[day], font=mark_font(marks[day]), fill=255)
+            else:
+                d.rectangle([x, y, x + cw - 8, y + ch - 8], outline=0, width=2)
+                if day:
+                    d.text((x + 16 * s, y + day_y), str(day), font=font(day_fs, True), fill=0)
+                    lab = lunar_label(year, month, day)
+                    if day in marks and marks[day] == lab:
+                        lab = plain_lunar(year, month, day)
+                    if lab:
+                        d.text((x + 16 * s, y + lunar_y), lab, font=font(lunar_fs), fill=0)
+                    if day in marks:
+                        d.text((x + 16 * s, y + mark_y), marks[day], font=mark_font(marks[day]), fill=0)
+    d.line([mx, 1100 * s, W - mx, 1100 * s], fill=0, width=4)
+    # ---- Row 3: next two months, small, side by side ----
+    gap = 40 * s
+    mw = (W - 2 * mx - gap) // 2
+    mcw = mw // 7
+    y0m = 1200 * s
+    chm = (H - 90 * s - y0m) // 6
+    for mi, (ny, nm) in enumerate(nxt):
+        x0m = mx + mi * (mw + gap)
+        d.text((x0m, 1120 * s), f"{calendar.month_name[nm]} {ny}",
+               font=font(38 * s, True), fill=0)
+        for di, lab in enumerate(["日", "一", "二", "三", "四", "五", "六"]):
+            hf = font(22 * s, True)
+            tw = d.textlength(lab, font=hf)
+            d.text((x0m + di * mcw + (mcw - tw) / 2, 1170 * s), lab, font=hf, fill=0)
+        for wi, week in enumerate(cal.monthdayscalendar(ny, nm)):
+            for di, day in enumerate(week):
+                if not day:
+                    continue
+                x = x0m + di * mcw
+                y = y0m + wi * chm
+                d.text((x + 6 * s, y + 6 * s), str(day), font=font(30 * s, True), fill=0)
+    d.text((mx, H - 56 * s), f"Kindle 11  {W} x {H}  |  Sunday start  |  三排月曆",
+           font=font(30 * s), fill=0)
+    img.save(out)
+    print("wrote", out, img.size, f"today={today} (3-row, no weather)")
+
 def main():
     global W, H
     # "Today" in Taipei time. The GitHub runner is UTC; at 07:00 Taipei it is
@@ -234,6 +337,11 @@ def main():
     # is actually used: bigger type, tighter margins, taller grid cells.
     # Kindle 7 keeps the old layout exactly (k11 is False -> old values).
     k11 = (W, H) == (1236, 1648)
+    if k11:
+        # Kindle 11 uses the three-row layout (2026-12-25, Lin's choice);
+        # Kindle 7 keeps the old weather layout below. No weather fetch here.
+        render_3row(year, month, out, W, H, today)
+        return
     try:
         w = fetch_weather()
         if w["source"] == "open-meteo":
