@@ -193,31 +193,7 @@ def lunar_label(y, m, d):
         return "除夕"
     return plain_lunar(y, m, d)
 
-# ---- Daily 宜/忌 (today only, top area) ----
-# lunar-python (6tail) computes 宜/忌 from the traditional almanac rules; its
-# output is Simplified, converted to Traditional with OpenCC. Two OpenCC
-# variants are normalised to the Taiwan forms: 牀->床, 竈->灶.
-try:
-    from lunar_python import Solar as _Solar
-except Exception:
-    _Solar = None
-try:
-    from opencc import OpenCC as _OpenCC
-    _cc = _OpenCC("s2t")
-    def _t(s):
-        return _cc.convert(s).replace("牀", "床").replace("竈", "灶")
-except Exception:
-    _t = lambda s: s
-
-def yiji(y, m, d):
-    """Today's 宜/忌 as two lists of Traditional-Chinese items (may be empty)."""
-    if _Solar is None:
-        return [], []
-    try:
-        _l = _Solar.fromYmd(y, m, d).getLunar()
-        return [_t(x) for x in _l.getDayYi()], [_t(x) for x in _l.getDayJi()]
-    except Exception:
-        return [], []
+# 宜/忌已取消（2026-12-25，Lin 的要求）
 
 def fetch_weather():
     """Open-Meteo first (free, no key); wttr.in as fallback if rate-limited."""
@@ -286,13 +262,12 @@ def main():
     except Exception as e:
         print("weather fetch failed:", e)
         w_main = "天氣資料暫時無法取得"; w_temp = ""; w_rain = ""
-    yi_list, ji_list = yiji(today.year, today.month, today.day)
     marks = {1: "元旦"} if (year, month) == (2027, 1) else {}
     if (year, month) == (2027, 1):
         marks.update({14: "賴以晨生日", 15: "香港", 16: "回台北"})
     if (year, month) == (2026, 12):
         marks.update({22: "冬至", 25: "行憲紀念日"})
-    cal = calendar.Calendar(firstweekday=0)
+    cal = calendar.Calendar(firstweekday=6)  # Sunday start (2026-12-25)
     weeks = cal.monthdayscalendar(year, month)
     img = Image.new("L", (W, H), 255)
     d = ImageDraw.Draw(img)
@@ -311,40 +286,17 @@ def main():
         d.text((mx, (277 if k11 else 300) * s), w_temp, font=font((54 if k11 else 48) * s, True), fill=0)
     if w_rain:
         d.text((mx, (332 if k11 else 352) * s), w_rain, font=font((54 if k11 else 48) * s, True), fill=0)
-    # ---- Top: today's 宜/忌 (two lines; fit to width, truncated with …) ----
-    def yiji_line(prefix, items, yy):
-        if not items:
-            return
-        f_yj = font((32 if k11 else 28) * s)
-        f_yjb = font((32 if k11 else 28) * s, True)
-        pre = prefix + "："
-        pre_w = d.textlength(pre, font=f_yjb)
-        max_w = W - 2 * mx - pre_w - 12 * s
-        shown = []
-        for it in items:
-            cand = "、".join(shown + [it])
-            if d.textlength(cand, font=f_yj) <= max_w:
-                shown.append(it)
-            else:
-                break
-        text = "、".join(shown)
-        if len(shown) < len(items):
-            text += "…"
-        d.text((mx, yy), pre, font=f_yjb, fill=0)
-        d.text((mx + pre_w, yy), text, font=f_yj, fill=0)
-    yiji_line("宜", yi_list, (398 if k11 else 414) * s)
-    yiji_line("忌", ji_list, (435 if k11 else 448) * s)
-    d.line([(26 if k11 else 40) * s, (485 if k11 else 496) * s, W - (26 if k11 else 40) * s, (485 if k11 else 496) * s], fill=0, width=4)
+    d.line([(26 if k11 else 40) * s, (398 if k11 else 414) * s, W - (26 if k11 else 40) * s, (398 if k11 else 414) * s], fill=0, width=4)
     # ---- Month title + weekday header ----
     title = f"{calendar.month_name[month]} {year}"
-    d.text((mx, (488 if k11 else 514) * s), title, font=font((74 if k11 else 66) * s, True), fill=0)
-    x0, y0 = (26 if k11 else 40) * s, (655 if k11 else 670) * s
+    d.text((mx, (401 if k11 else 432) * s), title, font=font((74 if k11 else 66) * s, True), fill=0)
+    x0, y0 = (26 if k11 else 40) * s, (568 if k11 else 588) * s
     cw = (W - (52 if k11 else 80) * s) // 7
-    for di, lab in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]):
+    for di, lab in enumerate(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]):
         hf = font((44 if k11 else 40) * s, True)
         tw = d.textlength(lab, font=hf)
-        d.text((x0 + di * cw + (cw - tw) / 2, (578 if k11 else 596) * s), lab, font=hf, fill=0)
-    d.line([(26 if k11 else 40) * s, (639 if k11 else 652) * s, W - (26 if k11 else 40) * s, (639 if k11 else 652) * s], fill=0, width=3)
+        d.text((x0 + di * cw + (cw - tw) / 2, (491 if k11 else 514) * s), lab, font=hf, fill=0)
+    d.line([(26 if k11 else 40) * s, (552 if k11 else 570) * s, W - (26 if k11 else 40) * s, (552 if k11 else 570) * s], fill=0, width=3)
     # ---- Smaller grid ----
     ch = min((165 if k11 else 140) * s, max(108 * s, (H - (77 if k11 else 110) * s - y0) // len(weeks)))
     def mark_font(text):
@@ -387,7 +339,7 @@ def main():
                     if day in marks:
                         d.text((x + 16 * s, y + mark_y), marks[day], font=mark_font2(marks[day]), fill=0)
     dev = "Kindle 11" if (W, H) == (1236, 1648) else f"Kindle 7" if (W, H) == (1072, 1448) else "Kindle"
-    d.text((mx, H - (56 if k11 else 80) * s), f"{dev}  {W} x {H}  |  Monday start  |  Taipei weather  |  農曆",
+    d.text((mx, H - (56 if k11 else 80) * s), f"{dev}  {W} x {H}  |  Sunday start  |  Taipei weather  |  農曆",
            font=font((33 if k11 else 30) * s), fill=0)
     if size:
         tw, th = map(int, size.lower().split("x"))
