@@ -9,7 +9,7 @@ below, black on white, large type for e-ink.
 2026-12-25 simplification had removed them.)
 Usage: python3 render.py [YYYY-MM] [output.png] [WxH]
 """
-import calendar, json, sys, urllib.request
+import calendar, json, os, sys, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from PIL import Image, ImageDraw, ImageFont
 
@@ -328,6 +328,12 @@ def main():
     # still the previous day in UTC, so date.today() would highlight yesterday.
     # Taipei has no DST, UTC+8 is always right.
     today = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
+    # Pre-midnight render (Lin, 2026-12-27): the new day's calendar must be
+    # live from 24:00, but GitHub's scheduled runs land ~30 min late, so a
+    # 23:00 run renders tomorrow. KINDLE_TODAY=YYYY-MM-DD overrides "today".
+    _override = os.environ.get("KINDLE_TODAY")
+    if _override:
+        today = date.fromisoformat(_override)
     ym = sys.argv[1] if len(sys.argv) > 1 else today.strftime("%Y-%m")
     out = sys.argv[2] if len(sys.argv) > 2 else "kindle-calendar.png"
     year, month = map(int, ym.split("-"))
@@ -349,23 +355,32 @@ def main():
         if w["source"] == "open-meteo":
             d = w["data"]; cur = d["current"]; daily = d["daily"]
             temp = cur["temperature_2m"]; cond = WMO.get(cur["weather_code"], "")
-            hi, lo = daily["temperature_2m_max"][0], daily["temperature_2m_min"][0]
-            rain = daily["precipitation_probability_max"][0]
-            tmr_hi, tmr_lo = daily["temperature_2m_max"][1], daily["temperature_2m_min"][1]
-            tmr_cond = WMO.get(daily["weather_code"][1], "")
+            # Index the daily forecast by the rendered date, not by position:
+            # a 23:00 pre-render shows tomorrow, so [0] would be yesterday's
+            # numbers. Falls back to [0] if the date is not in the forecast.
+            _times = daily.get("time", [])
+            _i = _times.index(today.isoformat()) if today.isoformat() in _times else 0
+            _j = min(_i + 1, len(_times) - 1)
+            hi, lo = daily["temperature_2m_max"][_i], daily["temperature_2m_min"][_i]
+            rain = daily["precipitation_probability_max"][_i]
+            tmr_hi, tmr_lo = daily["temperature_2m_max"][_j], daily["temperature_2m_min"][_j]
+            tmr_cond = WMO.get(daily["weather_code"][_j], "")
         else:
             d = w["data"]; c = d["current_condition"][0]; days = d["weather"]
             temp = float(c["temp_C"]); cond = c["weatherDesc"][0]["value"]
             cond = {"Sunny": "晴", "Clear": "晴", "Partly cloudy": "多雲",
                     "Cloudy": "陰", "Overcast": "陰", "Patchy rain nearby": "局部陣雨",
                     "Light rain": "小雨", "Moderate rain": "雨"}.get(cond, cond)
-            hi, lo = float(days[0]["maxtempC"]), float(days[0]["mintempC"])
-            rain = int(days[0]["hourly"][4]["chanceofrain"])
-            tmr_hi, tmr_lo = float(days[1]["maxtempC"]), float(days[1]["mintempC"])
+            _i = next((k for k, _dd in enumerate(days)
+                       if _dd.get("date") == today.isoformat()), 0)
+            _j = min(_i + 1, len(days) - 1)
+            hi, lo = float(days[_i]["maxtempC"]), float(days[_i]["mintempC"])
+            rain = int(days[_i]["hourly"][4]["chanceofrain"])
+            tmr_hi, tmr_lo = float(days[_j]["maxtempC"]), float(days[_j]["mintempC"])
             tmr_cond = {"Sunny": "晴", "Clear": "晴", "Partly cloudy": "多雲",
                         "Cloudy": "陰", "Overcast": "陰", "Patchy rain nearby": "局部陣雨",
                         "Light rain": "小雨", "Moderate rain": "雨"}.get(
-                            days[1]["hourly"][4]["weatherDesc"][0]["value"], "")
+                            days[_j]["hourly"][4]["weatherDesc"][0]["value"], "")
         w_main = f"台北 {cond} {temp:.0f}°C"
         w_temp = f"最高 {hi:.0f}°C · 最低 {lo:.0f}°C"
         w_rain = f"降雨 {rain}% · 明天 {tmr_cond} {tmr_lo:.0f}~{tmr_hi:.0f}°C"
