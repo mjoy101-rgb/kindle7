@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: "0 23 * * *"   # 07:00 Taipei (UTC+8)
     - cron: "0 16 * * *"   # 00:00 Taipei (UTC+8) — midnight refresh so the new date is ready from the start of the day
+    - cron: "0 15 * * *"   # 23:00 Taipei (UTC+8) — pre-midnight render of tomorrow (Lin, 2026-12-27): GitHub schedules land ~30 min late, so the new day must be rendered before 24:00 to be live from 24:00
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,8 +22,18 @@ jobs:
         run: |
           # Taipei date, not UTC: at 07:00 Taipei the runner's UTC date is still
           # the previous day, which would render the wrong month at month ends.
-          THIS=$(TZ=Asia/Taipei date +%Y-%m)
-          NEXT=$(TZ=Asia/Taipei date -d "+1 month" +%Y-%m)
+          # 23:00 run renders TOMORROW (KINDLE_TODAY) so the new day is live
+          # from 24:00 — GitHub schedules land ~30 min late (Lin, 2026-12-27).
+          HOUR=$(TZ=Asia/Taipei date +%H)
+          if [ "$HOUR" = "23" ]; then
+            TOMORROW=$(TZ=Asia/Taipei date -d "+1 day" +%Y-%m-%d)
+            THIS=$(TZ=Asia/Taipei date -d "+1 day" +%Y-%m)
+            NEXT=$(TZ=Asia/Taipei date -d "+1 day +1 month" +%Y-%m)
+            export KINDLE_TODAY="$TOMORROW"
+          else
+            THIS=$(TZ=Asia/Taipei date +%Y-%m)
+            NEXT=$(TZ=Asia/Taipei date -d "+1 month" +%Y-%m)
+          fi
           python3 render.py "$THIS" "kindle-11-calendar-$THIS.png" 1236x1648
           python3 render.py "$NEXT" "kindle-11-calendar-$NEXT.png" 1236x1648
           python3 render.py "$THIS" "kindle-7-calendar-$THIS.png" 1072x1448
