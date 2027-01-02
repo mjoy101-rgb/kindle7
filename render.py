@@ -2,7 +2,8 @@
 """Render a monthly calendar PNG for Kindle 11 / Kindle 7.
 Runs on a computer / GitHub Actions. Fetches weather from Open-Meteo (free, no key).
 Kindle 11 (2026-12-25, Lin's choice): three-row layout — big today date on top,
-this month's grid in the middle, next two months small at the bottom. No weather.
+this month's grid in the middle, next two months small at the bottom.
+One Taipei weather line under the date (2027-01-03, Lin's request).
 Kindle 7: BIG today date + weekday + Taipei weather on TOP, smaller calendar grid
 below, black on white, large type for e-ink.
 (2026-12-26: weather + temperature restored on K7 at Lin's request, after the
@@ -225,10 +226,40 @@ MARKS = {(2026, 12): {22: "冬至", 25: "行憲紀念日"},
          (2027, 1): {1: "元旦", 14: "賴以晨生日", 15: "香港", 16: "回台北"},
          (2027, 2): {5: "除夕", 6: "春節"}}
 
+def weather_line_3row(today):
+    """Single-line Taipei weather for the K11 three-row layout, e.g.
+    "台北 多雲 24°C · 最高 26°C · 最低 20°C · 降雨 3%".
+    Reuses fetch_weather(); the daily forecast is indexed by the rendered
+    date (today), exactly like the K7 weather code, so a 23:00 pre-render
+    (KINDLE_TODAY=tomorrow) shows tomorrow's high/low/rain."""
+    try:
+        w = fetch_weather()
+        if w["source"] == "open-meteo":
+            d = w["data"]; cur = d["current"]; daily = d["daily"]
+            temp = cur["temperature_2m"]; cond = WMO.get(cur["weather_code"], "")
+            _times = daily.get("time", [])
+            _i = _times.index(today.isoformat()) if today.isoformat() in _times else 0
+            hi, lo = daily["temperature_2m_max"][_i], daily["temperature_2m_min"][_i]
+            rain = daily["precipitation_probability_max"][_i]
+        else:
+            d = w["data"]; c = d["current_condition"][0]; days = d["weather"]
+            temp = float(c["temp_C"]); cond = c["weatherDesc"][0]["value"]
+            cond = {"Sunny": "晴", "Clear": "晴", "Partly cloudy": "多雲",
+                    "Cloudy": "陰", "Overcast": "陰", "Patchy rain nearby": "局部陣雨",
+                    "Light rain": "小雨", "Moderate rain": "雨"}.get(cond, cond)
+            _i = next((k for k, _dd in enumerate(days)
+                       if _dd.get("date") == today.isoformat()), 0)
+            hi, lo = float(days[_i]["maxtempC"]), float(days[_i]["mintempC"])
+            rain = int(days[_i]["hourly"][4]["chanceofrain"])
+        return f"台北 {cond} {temp:.0f}°C · 最高 {hi:.0f}°C · 最低 {lo:.0f}°C · 降雨 {rain}%"
+    except Exception as e:
+        print("weather fetch failed (3-row):", e)
+        return "天氣資料暫時無法取得"
+
 def render_3row(year, month, out, W, H, today):
     """Kindle 11 three-row layout (from 2026-12-25, Lin's choice).
-    Row 1: today's date only. Row 2: this month's grid. Row 3: next two
-    months, small, side by side. No weather in this layout."""
+    Row 1: today's date + one Taipei weather line under it (from 2027-01-03).
+    Row 2: this month's grid. Row 3: next two months, small, side by side."""
     s = W / 1236.0
     cal = calendar.Calendar(firstweekday=6)  # Sunday start
     nxt = [(year + (month + i - 1) // 12, (month + i - 1) % 12 + 1) for i in (1, 2)]
@@ -243,19 +274,26 @@ def render_3row(year, month, out, W, H, today):
     dw = d.textlength(date_text, font=f_date)
     d.text((mx + dw + 30 * s, 95 * s), f"星期{WEEKDAY_CN[today.weekday()]}",
            font=font(72 * s, True), fill=0)
-    d.line([mx, 270 * s, W - mx, 270 * s], fill=0, width=4)
+    # ---- Row 1: one Taipei weather line under the date (2027-01-03) ----
+    # Date ink ends ~y+1.33*150; the line sits between it and the divider.
+    w_line = weather_line_3row(today)
+    w_fs = 46 * s
+    while w_fs > 30 * s and d.textlength(w_line, font=font(w_fs)) > W - 2 * mx:
+        w_fs -= 2 * s
+    d.text((mx, 244 * s), w_line, font=font(w_fs, True), fill=0)
+    d.line([mx, 315 * s, W - mx, 315 * s], fill=0, width=4)
     # ---- Row 2: this month ----
-    d.text((mx, 290 * s), f"{calendar.month_name[month]} {year}",
+    d.text((mx, 335 * s), f"{calendar.month_name[month]} {year}",
            font=font(66 * s, True), fill=0)
     x0 = mx
     cw = (W - 2 * mx) // 7
     for di, lab in enumerate(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]):
         hf = font(40 * s, True)
         tw = d.textlength(lab, font=hf)
-        d.text((x0 + di * cw + (cw - tw) / 2, 375 * s), lab, font=hf, fill=0)
-    d.line([mx, 425 * s, W - mx, 425 * s], fill=0, width=3)
+        d.text((x0 + di * cw + (cw - tw) / 2, 420 * s), lab, font=hf, fill=0)
+    d.line([mx, 470 * s, W - mx, 470 * s], fill=0, width=3)
     weeks = cal.monthdayscalendar(year, month)
-    y0 = 440 * s
+    y0 = 485 * s
     ch = (1080 * s - y0) // len(weeks)
     marks = MARKS.get((year, month), {})
     # Noto CJK ink spans [y + 0.33*fs, y + 1.33*fs] (measured), so positions are
@@ -320,7 +358,7 @@ def render_3row(year, month, out, W, H, today):
     d.text((mx, H - 56 * s), f"Kindle 11  {W} x {H}  |  Sunday start  |  三排月曆",
            font=font(30 * s), fill=0)
     img.save(out)
-    print("wrote", out, img.size, f"today={today} (3-row, no weather)")
+    print("wrote", out, img.size, f"today={today} (3-row) {w_line}")
 
 def main():
     global W, H
@@ -347,7 +385,8 @@ def main():
     k11 = (W, H) == (1236, 1648)
     if k11:
         # Kindle 11 uses the three-row layout (2026-12-25, Lin's choice);
-        # Kindle 7 keeps the old weather layout below. No weather fetch here.
+        # render_3row fetches Taipei weather itself for the row-1 line.
+        # Kindle 7 keeps the old weather layout below.
         render_3row(year, month, out, W, H, today)
         return
     try:
